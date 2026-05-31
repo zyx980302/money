@@ -12,6 +12,7 @@ from classes.Tts import TTS
 from termcolor import colored
 from classes.Twitter import Twitter
 from classes.YouTube import YouTube
+from classes.TikTok import TikTok
 from prettytable import PrettyTable
 from classes.Outreach import Outreach
 from classes.AFM import AffiliateMarketing
@@ -22,7 +23,7 @@ def main():
     to manage YouTube, Twitter bots, Affiliate Marketing, and Outreach tasks.
 
     This function allows users to:
-    1. Start the YouTube Shorts Automater to manage YouTube accounts, 
+    1. Start the YouTube video automater to manage YouTube accounts, 
        generate and upload videos, and set up CRON jobs.
     2. Start a Twitter Bot to manage Twitter accounts, post tweets, and 
        schedule posts using CRON jobs.
@@ -65,7 +66,7 @@ def main():
 
     # Start the selected option
     if user_input == 1:
-        info("Starting YT Shorts Automater...")
+        info("Starting YouTube Video Automater...")
 
         cached_accounts = get_accounts("youtube")
 
@@ -147,7 +148,7 @@ def main():
                 )
 
                 while True:
-                    rem_temp_files()
+                    # rem_temp_files()
                     info("\n============ OPTIONS ============", False)
 
                     for idx, youtube_option in enumerate(YOUTUBE_OPTIONS):
@@ -160,10 +161,48 @@ def main():
                     tts = TTS()
 
                     if user_input == 1:
-                        youtube.generate_video(tts)
-                        upload_to_yt = question("Do you want to upload this video to YouTube? (Yes/No): ")
-                        if upload_to_yt.lower() == "yes":
-                            youtube.upload_video()
+                        try:
+                            info("Step 1/2: Generating long video and saving stable local copies...")
+                            video_path = youtube.generate_video(tts)
+                            success(f'Generated video at "{video_path}"')
+                            if getattr(youtube, "output_copies", None):
+                                for copied_path in youtube.output_copies:
+                                    info(f'Stable copy saved at "{copied_path}"', False)
+                            if getattr(youtube, "marketing_files", None):
+                                for marketing_file in youtube.marketing_files:
+                                    info(f'Marketing asset saved at "{marketing_file}"', False)
+
+                            upload_to_yt = question("Step 2/2: Upload this long video to YouTube now? (Yes/No): ")
+                            if upload_to_yt.lower() == "yes":
+                                upload_ok = youtube.upload_video()
+                                if upload_ok:
+                                    success("YouTube upload completed successfully.")
+                                else:
+                                    warning(
+                                        "Upload failed. Your generated MP4 is still preserved in output and .mp_backup_videos.",
+                                        False,
+                                    )
+
+                                tiktok_ok = False
+                                if upload_ok:
+                                    tiktok = TikTok(
+                                        selected_account["nickname"],
+                                        selected_account["firefox_profile"],
+                                    )
+                                    tiktok_caption = (
+                                        f"{youtube.metadata.get('title', '')}\n\n"
+                                        f"{youtube.metadata.get('description', '')}"
+                                    ).strip()
+                                    tiktok_ok = tiktok.upload_video(youtube.video_path, tiktok_caption)
+                                    if tiktok_ok:
+                                        success("TikTok upload completed successfully.")
+                                    else:
+                                        warning("TikTok upload failed. The local MP4 was kept.", False)
+
+                                if upload_ok and tiktok_ok:
+                                    youtube.cleanup_generated_assets()
+                        except Exception as exc:
+                            error(f"Failed to generate video: {exc}")
                     elif user_input == 2:
                         videos = youtube.get_videos()
 
@@ -438,7 +477,7 @@ if __name__ == "__main__":
     # Setup file tree
     assert_folder_structure()
 
-    # Remove temporary files
+    # Preserve generated media files; only remove incomplete temp downloads.
     rem_temp_files()
 
     # Fetch MP3 Files

@@ -1,8 +1,10 @@
 import os
+import re
 import random
 import zipfile
 import requests
 import platform
+import subprocess
 
 from status import *
 from config import *
@@ -20,11 +22,34 @@ def close_running_selenium_instances() -> None:
     try:
         info(" => Closing running Selenium instances...")
 
-        # Kill all running Firefox instances
         if platform.system() == "Windows":
-            os.system("taskkill /f /im firefox.exe")
+            powershell_script = r"""
+$targets = @()
+$targets += Get-CimInstance Win32_Process -Filter "Name = 'geckodriver.exe'" -ErrorAction SilentlyContinue
+$targets += Get-CimInstance Win32_Process -Filter "Name = 'firefox.exe'" -ErrorAction SilentlyContinue |
+    Where-Object {
+        ($_.CommandLine -like '*-marionette*') -or
+        ($_.CommandLine -like '*--marionette*')
+    }
+
+$targets |
+    Sort-Object ProcessId -Unique |
+    ForEach-Object {
+        try {
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop
+        } catch {
+        }
+    }
+"""
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", powershell_script],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
         else:
-            os.system("pkill firefox")
+            subprocess.run(["pkill", "-f", "geckodriver"], check=False)
+            subprocess.run(["pkill", "-f", "firefox.*-marionette"], check=False)
 
         success(" => Closed running Selenium instances.")
 
@@ -55,10 +80,13 @@ def rem_temp_files() -> None:
     # Path to the `.mp` directory
     mp_dir = os.path.join(ROOT_DIR, ".mp")
 
-    files = os.listdir(mp_dir)
+    if not os.path.isdir(mp_dir):
+        return
 
-    for file in files:
-        if not file.endswith(".json"):
+    removable_suffixes = (".tmp", ".temp", ".part", ".crdownload")
+
+    for file in os.listdir(mp_dir):
+        if file.endswith(removable_suffixes):
             os.remove(os.path.join(mp_dir, file))
 
 
@@ -150,10 +178,112 @@ def choose_random_song() -> str:
             and name.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".ogg"))
         ]
         if len(songs) == 0:
-            raise RuntimeError("No audio files found in Songs directory")
+            warning("No background music found in Songs directory. Continuing with TTS only.")
+            return None
         song = random.choice(songs)
         success(f" => Chose song: {song}")
         return os.path.join(ROOT_DIR, "Songs", song)
     except Exception as e:
-        error(f"Error occurred while choosing random song: {str(e)}")
-        raise
+        warning(f"Error occurred while choosing random song: {str(e)}")
+        return None
+
+
+def choose_song_for_context(subject: str = "", script: str = "") -> str:
+    """
+    Chooses background music that better matches the video's topic and tone.
+
+    War / battle content prefers more intense tracks.
+    Historical events / human stories prefer softer, warmer tracks.
+    """
+    try:
+        songs_dir = os.path.join(ROOT_DIR, "Songs")
+        songs = [
+            name
+            for name in os.listdir(songs_dir)
+            if os.path.isfile(os.path.join(songs_dir, name))
+            and name.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".ogg"))
+        ]
+        if not songs:
+            warning("No background music found in Songs directory. Continuing with TTS only.")
+            return None
+
+        combined_text = f"{subject} {script}".lower()
+        combined_text = re.sub(r"[^a-z0-9\s-]", " ", combined_text)
+
+        war_keywords = {
+            "war", "battle", "siege", "invasion", "empire", "army", "navy", "soldier",
+            "tank", "assassin", "assassination", "revolt", "revolution", "massacre",
+            "conquest", "front", "weapon", "bomb", "ww1", "ww2", "rome fell", "fall",
+        }
+        warm_keywords = {
+            "love", "family", "culture", "tradition", "artist", "music", "poet",
+            "inventor", "discovery", "found", "founded", "rescued", "survived",
+            "letters", "queen", "king", "child", "wedding", "friendship",
+            "city", "library", "temple", "journey", "explorer",
+        }
+        mystery_keywords = {
+            "mystery", "secret", "unknown", "lost", "hidden", "legend", "myth",
+            "disappeared", "vanished", "unsolved", "strange", "curse",
+        }
+
+        def has_any(keywords):
+            return any(keyword in combined_text for keyword in keywords)
+
+        mood = "neutral"
+        if has_any(war_keywords):
+            mood = "war"
+        elif has_any(warm_keywords):
+            mood = "warm"
+        elif has_any(mystery_keywords):
+            mood = "mystery"
+
+        song_groups = {
+            "war": [
+                "Cinematic_Battle_Drums.mp3",
+                "Cinematic_Battle_Drums.wav",
+                "Minimal_Tech_Bed.mp3",
+                "Minimal_Tech_Bed.wav",
+                "Bright_Promo_Loop.mp3",
+                "Bright_Promo_Loop.wav",
+            ],
+            "warm": [
+                "Warm_Historical_Piano.mp3",
+                "Warm_Historical_Piano.wav",
+                "Soft_Piano_Style_Pad.mp3",
+                "Soft_Piano_Style_Pad.wav",
+                "Calm_Ambient_Bed.mp3",
+                "Calm_Ambient_Bed.wav",
+            ],
+            "mystery": [
+                "LoFi_Explainer_Bed.mp3",
+                "LoFi_Explainer_Bed.wav",
+                "Minimal_Tech_Bed.mp3",
+                "Minimal_Tech_Bed.wav",
+                "Calm_Ambient_Bed.mp3",
+                "Calm_Ambient_Bed.wav",
+            ],
+            "neutral": [
+                "Travel_Vlog_Backing.mp3",
+                "Travel_Vlog_Backing.wav",
+                "LoFi_Explainer_Bed.mp3",
+                "LoFi_Explainer_Bed.wav",
+                "Cheerful_Ad_Cut.mp3",
+                "Cheerful_Ad_Cut.wav",
+            ],
+        }
+
+        preferred = [
+            os.path.join(songs_dir, song_name)
+            for song_name in song_groups[mood]
+            if os.path.exists(os.path.join(songs_dir, song_name))
+        ]
+
+        if not preferred:
+            preferred = [os.path.join(songs_dir, song_name) for song_name in songs]
+
+        selected_song = random.choice(preferred)
+        success(f" => Chose {mood} song: {os.path.basename(selected_song)}")
+        return selected_song
+    except Exception as e:
+        warning(f"Error occurred while choosing contextual song: {str(e)}")
+        return choose_random_song()

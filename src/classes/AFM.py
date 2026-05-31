@@ -7,12 +7,8 @@ from config import *
 from constants import *
 from llm_provider import generate_text
 from .Twitter import Twitter
-from selenium_firefox import *
-from selenium import webdriver
+from browser import create_firefox_driver
 from selenium.webdriver.common.by import By
-from selenium.webdriver.firefox.service import Service
-from selenium.webdriver.firefox.options import Options
-from webdriver_manager.firefox import GeckoDriverManager
 
 
 class AffiliateMarketing:
@@ -43,29 +39,12 @@ class AffiliateMarketing:
         """
         self._fp_profile_path: str = fp_profile_path
 
-        # Initialize the Firefox profile
-        self.options: Options = Options()
-
-        # Set headless state of browser
-        if get_headless():
-            self.options.add_argument("--headless")
-
         if not os.path.isdir(fp_profile_path):
             raise ValueError(
                 f"Firefox profile path does not exist or is not a directory: {fp_profile_path}"
             )
 
-        # Set the profile path
-        self.options.add_argument("-profile")
-        self.options.add_argument(fp_profile_path)
-
-        # Set the service
-        self.service: Service = Service(GeckoDriverManager().install())
-
-        # Initialize the browser
-        self.browser: webdriver.Firefox = webdriver.Firefox(
-            service=self.service, options=self.options
-        )
+        self.browser = None
 
         # Set the affiliate link
         self.affiliate_link: str = affiliate_link
@@ -88,21 +67,33 @@ class AffiliateMarketing:
         # Scrape the product information
         self.scrape_product_information()
 
+    def ensure_browser(self):
+        """
+        Lazily creates the Firefox webdriver for affiliate scraping.
+        """
+        if self.browser is None:
+            self.browser = create_firefox_driver(
+                self._fp_profile_path,
+                browser_name=f"Affiliate browser ({self.account_nickname})",
+            )
+        return self.browser
+
     def scrape_product_information(self) -> None:
         """
         This method will be used to scrape the product
         information from the affiliate link.
         """
         # Open the affiliate link
-        self.browser.get(self.affiliate_link)
+        browser = self.ensure_browser()
+        browser.get(self.affiliate_link)
 
         # Get the product name
-        product_title: str = self.browser.find_element(
+        product_title: str = browser.find_element(
             By.ID, AMAZON_PRODUCT_TITLE_ID
         ).text
 
         # Get the features of the product
-        features: Any = self.browser.find_elements(By.ID, AMAZON_FEATURE_BULLETS_ID)
+        features: Any = browser.find_elements(By.ID, AMAZON_FEATURE_BULLETS_ID)
 
         if get_verbose():
             info(f"Product Title: {product_title}")
@@ -173,4 +164,5 @@ class AffiliateMarketing:
         This method will be used to quit the browser.
         """
         # Quit the browser
-        self.browser.quit()
+        if self.browser is not None:
+            self.browser.quit()

@@ -1,10 +1,15 @@
 __pycache__
 config.json
 .mp/
+.mp_backup_videos/
+.mp_backup_before_fix/
 venv/
+venv_broken_*/
 Songs/
 google-maps-scraper-0.9.7/
 niche.txt
 *.exe
 auto.sh
 .DS_Store
+output/**
+!output/.gitkeep
