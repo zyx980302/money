@@ -40,9 +40,9 @@ If you would like to submit your own version/fork of MoneyPrinter, please open a
 > ⚠️ If you are planning to reach out to scraped businesses per E-Mail, please first install the [Go Programming Language](https://golang.org/).
 
 ```bash
-git clone https://github.com/FujiwaraChoki/MoneyPrinterV2.git
+git clone https://github.com/zyx980302/money.git
 
-cd MoneyPrinterV2
+cd money
 # Copy Example Configuration and fill out values in config.json
 cp config.example.json config.json
 
